@@ -10,6 +10,8 @@ Every claim is dated, and claims about code name the commit they were true at. O
 ## Skills
 - [Anatomy skill](anatomy-skill.md): third-party skill for interactive isometric figures; where it came from, how it was installed and checked.
 
+- [Teach skill](teach-skill.md): multi-session tutor skill from mattpocock/skills; lessons, references and learning records in a workspace folder.
+
 ## Work
 - [Bond duration and convexity figure](bond-duration-figure.md): the first Anatomy figure, explaining duration and convexity with a cam bench (finished 2026-12-06).
 
