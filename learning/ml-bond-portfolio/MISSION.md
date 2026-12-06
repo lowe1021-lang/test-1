@@ -15,7 +15,7 @@ Move from bank Treasury / ALM into a **portfolio manager role that uses machine 
 - Python: basic. Can follow simple code; pandas and scikit-learn are new.
 - Strong prior knowledge: CFA charterholder, 15 years in Treasury / ALM (duration, convexity, yield curves, IRRBB). Do not re-teach bond maths; use it as the anchor.
 - Euro-area based (Vienna): prefer euro-area data where it fits.
-- No fixed deadline given yet for the job change.
+- No fixed deadline for the job change (confirmed by the learner 2026-12-06). Pace by mastery, not by a date.
 
 ## Out of scope
 - Deep learning and LLM internals, beyond knowing when they are used.
