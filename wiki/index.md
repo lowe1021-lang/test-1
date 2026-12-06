@@ -11,7 +11,7 @@ Every claim is dated, and claims about code name the commit they were true at. O
 - [Anatomy skill](anatomy-skill.md): third-party skill for interactive isometric figures; where it came from, how it was installed and checked.
 
 ## Work
-- [Bond duration and convexity figure](bond-duration-figure.md): the first Anatomy figure, explaining duration and convexity with a cam bench.
+- [Bond duration and convexity figure](bond-duration-figure.md): the first Anatomy figure, explaining duration and convexity with a cam bench (finished 2026-12-06).
 
 ## Conventions
 - [Wiki conventions](conventions.md): where the wiki lives and how pages are written.

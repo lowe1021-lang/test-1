@@ -39,7 +39,7 @@ const FOOT_H = 5;
 const CAM = { x0: -132, x1: 132, y0: -27, y1: -21, h: 24 };
 const POSTS = [-120, -80, -40, 0, 40, 80, 120];
 const BAR = { x: -140, y: -36, w: 280, d: 15, r: 1.5 };
-const RULER = { x0: -140, x1: 140, y0: -21, y1: -18, w: 7 };
+const RULER = { x0: -137, x1: 137, y0: -21, y1: -18, w: 7 };
 const PIVOT_R = 2.6;
 const STYLUS_Y = (CAM.y0 + CAM.y1) / 2;
 const PLUNGER_Y = (RULER.y0 + RULER.y1) / 2;
@@ -204,7 +204,7 @@ function camBench() {
   const out = [];
   out.push(S(k.slabOf(BAR, 0, CAM_Z0, P, 3, 0.6), { tone: "mid" }));
   out.push(D([-136, -100, -60, -20, 20, 60, 100, 136].map((x) => at3([x, BAR.y + 3, CAM_Z0])), { size: 0.45 }));
-  out.push(k.faceTextSvg(k.sideMatrix([40, BAR.y + BAR.d], 1.6, P, "left"), "10Y \u00b7 4% ANNUAL \u00b7 FACE 100", { size: 3, tone: "lo" }));
+  out.push(k.faceTextSvg(k.sideMatrix([-74, BAR.y + BAR.d], 1.8, P, "left"), "10Y \u00b7 4% ANNUAL \u00b7 FACE 100", { size: 3, tone: "lo" }));
   // Posts on feet carry the cam strip.
   for (const px of POSTS) {
     const foot = { x: px - 5, y: CAM.y0 - 2, w: 10, d: 8, r: 0.8 };
@@ -216,11 +216,24 @@ function camBench() {
   // The cam: a strip whose top edge is machined to the (drawn) price-yield curve.
   const top = [];
   const bottom = [];
-  for (let x = CAM.x1; x >= CAM.x0 - 1e-9; x -= 1.5) top.push([x, camTop(x)]);
+  for (let x = CAM.x1; x >= CAM.x0 - 1e-9; x -= 1) top.push([x, camTop(x)]);
   for (let x = CAM.x0; x <= CAM.x1 + 1e-9; x += 6) bottom.push([x, camTop(x) - CAM.h]);
   const cam = prismY([...bottom, ...top], CAM.y0, CAM.y1);
   const screws = POSTS.map((x) => [x, camTop(x) - CAM.h + 3.2]);
-  out.push(S(cam, { tone: "hi", lit: true, crease: "lo", inner: L(screws.map(([x, z]) => ringY(x, CAM.y1, z, 1.5, 16)).join(""), { tone: "lo" }) }));
+  // Graduations every 25 bp hanging from the machined edge, longer every 100 bp, the base yield hi.
+  const marks = (edgeZ, face, skip = []) => {
+    const minor = [];
+    const major = [];
+    for (let bp = -RANGE; bp <= RANGE; bp += 25) {
+      const x = bp * BPU;
+      if (bp === 0 || skip.some(([a, b]) => x > a && x < b)) continue;
+      const big = bp % 100 === 0;
+      (big ? major : minor).push(k.segment([x, face, edgeZ(x)], [x, face, edgeZ(x) - (big ? 2.6 : 1.3)], P));
+    }
+    return L(minor.join(""), { tone: "lo" }) + L(major.join(""), { tone: "mid" });
+  };
+  const camMarks = marks(camTop, CAM.y1) + L(k.segment([0, CAM.y1, F0], [0, CAM.y1, F0 - 3.4], P), { tone: "hi" });
+  out.push(S(cam, { tone: "hi", lit: true, crease: "lo", inner: L(screws.map(([x, z]) => ringY(x, CAM.y1, z, 1.5, 16)).join(""), { tone: "lo" }) + camMarks }));
   out.push(D(screws.map(([x, z]) => at3([x, CAM.y1, z])), { size: 0.5 }));
   // The ruler: a straightedge whose top edge is the duration line.
   const len = Math.hypot(1, SLOPE);
@@ -233,7 +246,8 @@ function camBench() {
   const rulerPoly = [rp(a, c, RULER.w), rp(b, -c, RULER.w), rp(b, 0, RULER.w - c), rp(b, 0, c), rp(b, -c, 0), rp(a, c, 0), rp(a, 0, c), rp(a, 0, RULER.w - c)];
   const ruler = prismY(rulerPoly, RULER.y0, RULER.y1);
   const holes = [RULER.x0 + 7, RULER.x1 - 7].map((x) => rp([x, rulerTop(x)], 0, RULER.w / 2));
-  out.push(S(ruler, { tone: "hi", inner: L(holes.map(([x, z]) => ringY(x, RULER.y1, z, 1.2, 14)).join(""), { tone: "lo" }) }));
+  const rulerMarks = marks(rulerTop, RULER.y1, [[RULER.x0 - 1, RULER.x0 + 10], [RULER.x1 - 10, RULER.x1 + 1]]);
+  out.push(S(ruler, { tone: "hi", inner: L(holes.map(([x, z]) => ringY(x, RULER.y1, z, 1.2, 14)).join(""), { tone: "lo" }) + rulerMarks }));
   out.push(D(holes.map(([x, z]) => at3([x, RULER.y1, z])), { size: 0.4, tone: "lo" }));
   // Pivot: a boss and a knurled clamp knob on the pin through the ruler at the base yield.
   const [px, pz] = rp([0, rulerTop(0)], 0, 3.6);
@@ -266,10 +280,13 @@ function carriage() {
   out.push(S(k.slabOf(CARRIAGE, CAR_Z, CAR_TOP - CAR_Z, P, 5, 0.6), { tone: "mid" }));
   out.push(D([-24, -10, 4, 18].map((x) => at3([x, CARRIAGE.y + CARRIAGE.d - 2.6, CAR_TOP])), { size: 0.4, tone: "lo" }));
   out.push(D([[-19, RAILS[0] + 2], [15, RAILS[0] + 2], [-19, RAILS[1] + 2], [15, RAILS[1] + 2]].map(([x, y]) => at3([x, y, CAR_TOP])), { size: 0.45 }));
-  // Pointer onto the yield scale.
-  const pointer = { x: -1.4, y: CARRIAGE.y + CARRIAGE.d - 1, w: 2.8, d: STRIP.y + 3 - (CARRIAGE.y + CARRIAGE.d - 1), r: 0.8 };
-  out.push(S(k.slabOf(pointer, CAR_Z - 1.2, 1.2, P, 2), { tone: "mid", crease: "none" }));
-  out.push(L(k.lineOnTop([0, CARRIAGE.y + CARRIAGE.d], [0, pointer.y + pointer.d], CAR_Z, P), { tone: "hi", free: "end" }));
+  // Pointer onto the yield scale: a bracket down the carriage's front face and a tongue just above the strip.
+  const fy = CARRIAGE.y + CARRIAGE.d;
+  const tongue = { x: -1.3, y: fy - 2, w: 2.6, d: STRIP.y + 3.4 - (fy - 2), r: 0.8 };
+  out.push(S(k.slabOf(tongue, 1.3, 0.8, P, 2), { tone: "mid", crease: "none" }));
+  out.push(L(k.lineOnTop([0, fy + 2], [0, tongue.y + tongue.d - 0.4], 2.1, P), { tone: "hi", free: "end" }));
+  out.push(S(k.slabOf({ x: -2.2, y: fy - 1, w: 4.4, d: 3, r: 0.6 }, 1.3, CAR_TOP - 1.3, P, 2, 0.3), { tone: "mid" }));
+  out.push(D([at3([0, fy + 2, CAR_TOP - 2.6])], { size: 0.4 }));
   // Handle.
   const handle = [CARRIAGE.x + CARRIAGE.w - 8, CARRIAGE.y + CARRIAGE.d + 3];
   out.push(S(k.slabOf({ x: handle[0] - 2, y: CARRIAGE.y + CARRIAGE.d - 1, w: 4, d: 4, r: 1 }, CAR_Z + 1, 3, P, 2), { tone: "mid", crease: "none" }));
@@ -444,7 +461,8 @@ const m0 = BASE_MEASURES;
 const PAGE_CSS = `
 .iso-plate-corner[data-corner="readout"]{white-space:pre;text-align:right;line-height:1.55}
 .bd .iso-stage{touch-action:pan-y;cursor:ew-resize;outline:none}
-.bd .iso-stage:focus-visible{outline:1px solid var(--anatomy-muted);outline-offset:6px}
+.bd .iso-stage:focus-visible{outline:1px solid var(--anatomy-muted);outline-offset:2px}
+.bd .iso-plate{padding-bottom:70px}
 @media (max-width:560px){.bd .iso-plate{padding-bottom:84px}.bd .iso-plate-corner[data-corner="hint"]{bottom:40px}}
 `;
 const body = `<style>${PAGE_CSS}</style><div class="bd">${k.plateHtml({
@@ -454,12 +472,12 @@ const body = `<style>${PAGE_CSS}</style><div class="bd">${k.plateHtml({
   readout: "y 4.00% · Δy 0 bp · price 100.00\ndur. est. 100.00 · cvx 0.00 · resid 0.00",
   keys: [
     { mark: "lit", label: "Cam: the true price P(y)" },
-    { mark: "raised", label: `Ruler: the duration line, slope −D·P = −${(m0.modified * m0.price / 100).toFixed(2)} per 1% at 4%` },
+    { mark: "raised", label: `Ruler: the duration line, slope −Dmod·P = −${(m0.modified * m0.price / 100).toFixed(2)} per 1% at 4%` },
     { mark: "raised", label: `Dial: price minus duration estimate, one turn = ${PER_TURN.toFixed(2)} points` },
   ],
   caption:
     `Example bond: face 100, 10 years, 4% annual coupon, at a 4% yield (price 100.00, Macaulay duration ${m0.macaulay.toFixed(2)}, modified duration ${m0.modified.toFixed(2)}, convexity ${m0.convexity.toFixed(2)}). ` +
-    `Duration is the slope of price against yield at the base point, so the straight ruler is a first-order estimate, ΔP ≈ −D·P·Δy; convexity is the curvature, the second-order term ½·C·P·Δy², which the dial reads as the gap between cam and ruler. ` +
+    `Duration is the slope: the price curve's slope at the base point is −Dmod·P, so the straight ruler is the first-order estimate ΔP ≈ −Dmod·P·Δy; convexity is the curvature, and its second-order term ½·C·P·Δy² accounts for nearly all of the gap between cam and ruler that the dial reads (resid is what is left). ` +
     `An option-free bond's price curve is convex, so the cam lies above the ruler on both sides: the holder gains more than duration predicts when yields fall and loses less when they rise. ` +
     `The cam's bend is drawn at ${EXAG}× its true curvature so the gap shows; the dial and readout use true values.`,
   body: `<div class="iso-stage" tabindex="0" role="slider" aria-label="Yield: arrow keys move it in steps of 25 basis points, Shift for 100, Home and End for the ends, 0 for the base yield" aria-valuemin="${-RANGE}" aria-valuemax="${RANGE}" aria-valuenow="0">${svg}</div>`,
