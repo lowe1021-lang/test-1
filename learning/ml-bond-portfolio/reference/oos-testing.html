@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Out-of-sample testing cheat sheet · ML for bond portfolio management</title>
+<link rel="stylesheet" href="../assets/style.css">
+</head>
+<body>
+<main class="ref">
+
+<nav class="coursebar" aria-label="Course">
+  <span>ML for bond portfolio management</span>
+  <span>Reference</span>
+  <a href="glossary.html">Glossary</a>
+  <a href="../lessons/0001-ml-is-regression-with-honest-testing.html">Lesson 1</a>
+</nav>
+
+<h1>Out-of-sample testing: cheat sheet</h1>
+<p class="subtitle">The minimum honest test for any return forecast. Terms are defined in the <a href="glossary.html">glossary</a>.</p>
+
+<h2>The recipe</h2>
+<ol class="steps">
+  <li><strong>Define X and Y with dates.</strong> X must be known at date t. Y is realised over (t, t+h].</li>
+  <li><strong>Split by time.</strong> Training data first, test data after. Never shuffle.</li>
+  <li><strong>Leave a gap of h.</strong> The last training row is dated at least h before the first test row, so no training target uses test-period data.</li>
+  <li><strong>Fit on training only,</strong> including any scaling and any choice of model or degree.</li>
+  <li><strong>Pick the benchmark before looking</strong> at the results, for example the training mean (or an expanding mean), zero, or carry.</li>
+  <li><strong>Score the test set once:</strong> R²<sub>OOS</sub> = 1 − SSE<sub>model</sub> / SSE<sub>benchmark</sub>.</li>
+  <li><strong>Stress the result:</strong> try other split dates and other benchmarks, and look at which sub-periods drive the gain.</li>
+</ol>
+
+<h2>The code (pandas + scikit-learn)</h2>
+<pre><code>df["rx"]   = 10*df.y10 - 9*df.y9.shift(-12) - df.y1   # target, known 12m later
+df["slope"] = df.y10 - df.y2                          # predictor, known today
+data  = df.dropna()
+split = pd.Timestamp("2015-12-31")
+train = data[data.index &lt;= split - pd.DateOffset(months=12)]   # the gap
+test  = data[data.index &gt;  split]
+
+m = LinearRegression().fit(train[["slope"]], train.rx)
+r2_in  = m.score(train[["slope"]], train.rx)
+bench  = train.rx.mean()
+pred   = m.predict(test[["slope"]])
+r2_oos = 1 - ((test.rx - pred)**2).sum() / ((test.rx - bench)**2).sum()</code></pre>
+
+<h2>Red flags in anyone's backtest</h2>
+<table>
+  <thead><tr><th>Red flag</th><th>Why it matters</th></tr></thead>
+  <tbody>
+    <tr><td>Only in-sample R² is reported</td><td>Flexibility always raises it. It says nothing about forecasting.</td></tr>
+    <tr><td>Random or k-fold split on time series</td><td>The future leaks into training.</td></tr>
+    <tr><td>No gap with multi-period targets</td><td>Look-ahead bias (see the <a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:34:y:2021:i:2:p:1090-1103.">Bianchi et al. corrigendum</a>).</td></tr>
+    <tr><td>Model or setting chosen after seeing test results</td><td>The test set has become training data (<a href="https://escholarship.org/uc/item/4w1110bb">Bailey et al. 2017</a>).</td></tr>
+    <tr><td>A weak or unstated benchmark</td><td>R²<sub>OOS</sub> is only as tough as its benchmark.</td></tr>
+    <tr><td>Many rows, few independent periods</td><td>Overlapping targets inflate confidence (<a href="https://www.oreilly.com/library/view/advances-in-financial/9781119482086/c07.xhtml">López de Prado ch. 7</a>).</td></tr>
+    <tr><td>Test predictors outside the training range</td><td>Extrapolation. Flexible models can blow up.</td></tr>
+  </tbody>
+</table>
+
+<h2>Lesson 1 numbers (euro AAA, 10y zero excess return vs. 10y−2y slope)</h2>
+<table>
+  <thead><tr><th>Forecast</th><th>In-sample R²</th><th>R²<sub>OOS</sub> vs training mean</th></tr></thead>
+  <tbody>
+    <tr><td>Straight line</td><td>0.36</td><td>+0.42</td></tr>
+    <tr><td>Degree-5 polynomial</td><td>0.43</td><td>−3.61</td></tr>
+    <tr><td>Carry + roll-down (no fitting)</td><td>n/a</td><td>+0.44</td></tr>
+    <tr><td>Constant 0 %</td><td>n/a</td><td>+0.47</td></tr>
+  </tbody>
+</table>
+<p style="font-family:var(--sans);font-size:0.75rem;color:var(--ink-2)">Train: forecasts made Sep 2004–Dec 2014 (124 months). Test: Jan 2016–Nov 2025 (119 months, about 10 non-overlapping years). Source: ECB Data Portal, dataset YC.</p>
+
+<p class="next">Primary source: <a href="https://www.statlearning.com">ISLP</a> §2.2 and §5.1.</p>
+</main>
+</body>
+</html>

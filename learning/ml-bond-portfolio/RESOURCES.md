@@ -38,6 +38,9 @@ Ordered roughly beginner → advanced. **★ = start here.**
 - [Federal Reserve Board: Nominal Yield Curve (Gürkaynak, Sack & Wright zero-coupon curve)](https://www.federalreserve.gov/data/nominal-yield-curve.htm) and [FRED: 10-Year Treasury Constant Maturity (DGS10)](https://fred.stlouisfed.org/series/DGS10)
   Daily US zero-coupon yields going back to 1961, which is the long history used in most bond-premium papers, and FRED's easy API for constant-maturity yields. Note that the Fed's current GSW data differ from the 2006 paper's release. Use for: replicating Diebold-Li or Bianchi-style exercises on the long sample that the literature uses.
 
+- Paper: Campbell, J. Y. & Thompson, S. B. (2008), "Predicting Excess Stock Returns Out of Sample: Can Anything Beat the Historical Average?", *Review of Financial Studies* 21(4). Not link-verified (added 2026-12-06 from memory, after Lesson 1 cited it).
+  Source of the out-of-sample R² against a historical-mean benchmark. Use for: how to score a return forecast honestly.
+
 ## Wisdom (Communities)
 
 - [CFA Society Austria](https://www.cfasociety.org/austria)

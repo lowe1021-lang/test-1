@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 1 · Machine learning is regression with honest testing</title>
+<link rel="stylesheet" href="../assets/style.css">
+<script src="../assets/quiz.js" defer></script>
+</head>
+<body>
+<main>
+
+<nav class="coursebar" aria-label="Course">
+  <span>ML for bond portfolio management</span>
+  <span>Lesson 1</span>
+  <span>≈ 30 min: 20 reading + quiz, 10 Python</span>
+  <a href="../reference/glossary.html">Glossary</a>
+  <a href="../reference/oos-testing.html">Cheat sheet</a>
+</nav>
+
+<h1>Machine learning is regression with honest testing</h1>
+<p class="subtitle">Does the euro curve slope predict 10-year bond excess returns? Your training data cannot tell you. A test on months the model has never seen can.</p>
+
+<div class="win">
+  <span class="label">Your win today</span>
+  You will run an <strong>out-of-sample test</strong> on real ECB yield-curve data: split the months by time, fit on the past, score on the future against a simple benchmark. You will see a model that looks better in-sample fall apart out-of-sample, and you will be able to say in one sentence why.
+</div>
+
+<h2><span class="num">1</span>A question you already know</h2>
+
+<p>You know the curve-slope story from ALM. When the curve is steep, a long bond pays carry and roll-down over cash. If yields do not rise enough to cancel that, holding duration earns an <em>excess return</em>. So does a steep curve today predict a high 10-year excess return over the next 12 months? The ML-for-bonds literature asks exactly this. <a href="https://wrap.warwick.ac.uk/151797">Bianchi, Büchner &amp; Tamoni (2021)</a> forecast US Treasury excess returns from yields with trees and neural nets.</p>
+
+<p>Most of machine learning, as <a href="https://www.statlearning.com">ISLP</a> frames it, is a familiar setup. You have a <strong>predictor</strong> <em>X</em> and a <strong>response</strong> <em>Y</em>, and you estimate a function <em>f</em> with <em>Y</em> ≈ <em>f</em>(<em>X</em>). Linear regression is one choice of <em>f</em>. Trees, boosting and neural nets are more <strong>flexible</strong> choices. What makes this ML practice and not just curve-fitting is the discipline of judging <em>f</em> on data it was <strong>not</strong> fitted on.</p>
+
+<h3>Three terms for today (all in the <a href="../reference/glossary.html">glossary</a>)</h3>
+<ul>
+  <li><strong>Training set</strong>: the data the model is fitted on. <strong>In-sample R²</strong> is measured here. It is how well the model <em>describes the past it has already seen</em>.</li>
+  <li><strong>Test set</strong>: data held back and never used for fitting. Errors here estimate how the model will forecast. ISLP's central warning is that a low training error tells you little about test error (<a href="https://www.statlearning.com">ISLP §2.2</a>).</li>
+  <li><strong>Out-of-sample R²</strong>: the model's squared forecast errors on the test set, compared with those of a naive <strong>benchmark</strong>, here the historical-mean excess return:<br>
+  <code>R²<sub>OOS</sub> = 1 − Σ(actual − model)² / Σ(actual − benchmark)²</code><br>
+  Above 0, the model beat the benchmark. Below 0, you would have done better forecasting the average. This yardstick is standard in return-prediction research. Campbell &amp; Thompson (2008) made it popular for equity premium forecasts.<span class="sidenote">Campbell, J. &amp; Thompson, S. (2008), “Predicting Excess Stock Returns Out of Sample: Can Anything Beat the Historical Average?”, <em>Review of Financial Studies</em> 21(4). Not yet in RESOURCES.md: cited from memory, so check it before you quote it.</span></li>
+</ul>
+
+<h2><span class="num">2</span>The experiment</h2>
+
+<p><strong>Data.</strong> Month-end euro area <a href="https://data.ecb.europa.eu/methodology/yield-curves">AAA government spot rates</a> from the ECB (Svensson-fitted, continuously compounded), September 2004 to November 2026. They are saved in <code>data/ea_aaa_spot_monthly.csv</code>, and <code>data/README.md</code> lists the series keys.</p>
+
+<p><strong>Predictor.</strong> Slope = 10y − 2y spot rate, in percentage points.</p>
+
+<p><strong>Response.</strong> The 12-month log excess return of buying a 10-year zero, selling it a year later as a 9-year zero, funded at the 1-year rate:<br>
+<code>rx(t) = 10·y10(t) − 9·y9(t+12m) − y1(t)</code><span class="sidenote">The formula is exact for log returns on zeros priced off the fitted curve. It is an <em>approximation</em> of anything you could trade: the Svensson curve is a model, the AAA issuer set changes over time (e.g. downgrades), and there are no trading costs.</span></p>
+
+<p><strong>Split by time, never at random.</strong> Shuffling would let the model learn from 2022 to “forecast” 2019. There is also a subtler leak. A row dated December 2015 has an answer that depends on yields in December 2016, which is inside the test period. So training stops 12 months before the test starts:</p>
+
+<div class="timeline" role="img" aria-label="Training Sep 2004 to Dec 2014, a 12-month gap in 2015, test Jan 2016 to Nov 2025">
+  <div class="tl-train" style="flex:124"><b>Train · 124 months</b>forecasts made Sep 2004 – Dec 2014</div>
+  <div class="tl-gap" style="flex:12"><b>Gap</b>2015</div>
+  <div class="tl-test" style="flex:119"><b>Test · 119 months</b>forecasts made Jan 2016 – Nov 2025</div>
+</div>
+
+<p><strong>Two models, both fitted on the training months only:</strong></p>
+<ul>
+  <li><strong>Model A</strong>: a straight line, <code>rx = a + b·slope</code>. Fitted: rx = −1.29 + 4.72 × slope. One extra point of slope means about 4.7 % more excess return.</li>
+  <li><strong>Model B</strong>: a degree-5 polynomial in the same single predictor (slope, slope², …, slope⁵). It is deliberately too flexible, a stand-in for “try a fancier model”.</li>
+</ul>
+<p><strong>Benchmark</strong>: the training-period mean excess return, <strong>+5.21 % a year</strong>. You could have known it in December 2015.</p>
+
+<h2><span class="num">3</span>What happened</h2>
+
+<div class="table-wrap">
+<table>
+  <caption>Real results, euro AAA curve. R² on training months vs. out-of-sample R² on test months.</caption>
+  <thead><tr><th>Model</th><th>In-sample R²<br><span style="font-weight:400">2004–2014</span></th><th>Out-of-sample R²<br><span style="font-weight:400">2016–2025</span></th></tr></thead>
+  <tbody>
+    <tr><td>A · straight line</td><td>0.36</td><td class="pos">+0.42</td></tr>
+    <tr><td>B · degree-5 polynomial</td><td><strong>0.43</strong></td><td class="neg">−3.61</td></tr>
+  </tbody>
+</table>
+</div>
+
+<p class="takeaway">In-sample, the fancy model wins. Out-of-sample, its squared errors were 4.6 times the benchmark's. The training data ranked the models the wrong way round, and only the test set showed it.</p>
+
+<figure class="wide">
+  <div class="legend" aria-hidden="true">
+    <span><i style="background:var(--neutral-mark)"></i>Training months (2004–14)</span>
+    <span><i style="background:var(--series-1)"></i>Test months (2016–25)</span>
+    <span><i class="line" style="background:var(--ink)"></i>Model A</span>
+    <span><i class="line" style="background:var(--series-2)"></i>Model B</span>
+  </div>
+<div class="chart-scroll">
+<svg class="chart" viewBox="0 0 720 430" role="img" aria-labelledby="fig1-title fig1-desc" xmlns="http://www.w3.org/2000/svg">
+<title id="fig1-title">Curve slope versus next-12-month excess return of a 10-year euro AAA zero, 2004 to 2025</title>
+<desc id="fig1-desc">Scatter plot. Grey dots: 124 training months 2004 to 2014. Blue dots: 119 test months 2016 to 2025. A straight line fitted on training data rises from left to right and passes through the test cloud. A degree-5 polynomial fitted on the same data follows the line in the training range but plunges far below the chart for slopes under zero, where many test months lie.</desc>
+<defs><clipPath id="plot"><rect x="56" y="20" width="640" height="362"/></clipPath></defs>
+<rect class="c-unseen" x="56.0" y="20" width="147.7" height="362"/>
+<text class="c-note" x="64.0" y="36">slopes never seen</text><text class="c-note" x="64.0" y="50">in training</text>
+<line class="c-grid" x1="56" x2="696" y1="382.0" y2="382.0"/>
+<text class="c-tick" x="48" y="386.0" text-anchor="end">-30%</text>
+<line class="c-grid" x1="56" x2="696" y1="309.6" y2="309.6"/>
+<text class="c-tick" x="48" y="313.6" text-anchor="end">-20%</text>
+<line class="c-grid" x1="56" x2="696" y1="237.2" y2="237.2"/>
+<text class="c-tick" x="48" y="241.2" text-anchor="end">-10%</text>
+<line class="c-grid" x1="56" x2="696" y1="164.8" y2="164.8"/>
+<text class="c-tick" x="48" y="168.8" text-anchor="end">0%</text>
+<line class="c-grid" x1="56" x2="696" y1="92.4" y2="92.4"/>
+<text class="c-tick" x="48" y="96.4" text-anchor="end">+10%</text>
+<line class="c-grid" x1="56" x2="696" y1="20.0" y2="20.0"/>
+<text class="c-tick" x="48" y="24.0" text-anchor="end">+20%</text>
+<line class="c-tickmark" x1="101.7" x2="101.7" y1="382" y2="387"/>
+<text class="c-tick" x="101.7" y="401" text-anchor="middle">-0.5</text>
+<line class="c-tickmark" x1="193.1" x2="193.1" y1="382" y2="387"/>
+<text class="c-tick" x="193.1" y="401" text-anchor="middle">0</text>
+<line class="c-tickmark" x1="284.6" x2="284.6" y1="382" y2="387"/>
+<text class="c-tick" x="284.6" y="401" text-anchor="middle">0.5</text>
+<line class="c-tickmark" x1="376.0" x2="376.0" y1="382" y2="387"/>
+<text class="c-tick" x="376.0" y="401" text-anchor="middle">1</text>
+<line class="c-tickmark" x1="467.4" x2="467.4" y1="382" y2="387"/>
+<text class="c-tick" x="467.4" y="401" text-anchor="middle">1.5</text>
+<line class="c-tickmark" x1="558.9" x2="558.9" y1="382" y2="387"/>
+<text class="c-tick" x="558.9" y="401" text-anchor="middle">2</text>
+<line class="c-tickmark" x1="650.3" x2="650.3" y1="382" y2="387"/>
+<text class="c-tick" x="650.3" y="401" text-anchor="middle">2.5</text>
+<line class="c-axis" x1="56" x2="696" y1="382" y2="382"/>
+<line class="c-zero" x1="56" x2="696" y1="164.8" y2="164.8"/>
+<text class="c-label" x="376.0" y="422" text-anchor="middle">Curve slope at forecast date: 10y − 2y spot rate (percentage points)</text>
+<text class="c-label" x="56" y="14" text-anchor="start">Next-12-month excess return, 10y zero over 1y rate</text>
+<g clip-path="url(#plot)">
+<circle class="c-train" cx="462.9" cy="88.0" r="3.2"><title>Training · 2004-09: slope 1.48 pp, return +10.6%</title></circle>
+<circle class="c-train" cx="462.9" cy="113.8" r="3.2"><title>Training · 2004-10: slope 1.48 pp, return +7.0%</title></circle>
+<circle class="c-train" cx="458.7" cy="125.2" r="3.2"><title>Training · 2004-11: slope 1.45 pp, return +5.5%</title></circle>
+<circle class="c-train" cx="418.4" cy="118.0" r="3.2"><title>Training · 2004-12: slope 1.23 pp, return +6.5%</title></circle>
+<circle class="c-train" cx="406.5" cy="146.3" r="3.2"><title>Training · 2005-01: slope 1.17 pp, return +2.6%</title></circle>
+<circle class="c-train" cx="416.6" cy="136.3" r="3.2"><title>Training · 2005-02: slope 1.22 pp, return +3.9%</title></circle>
+<circle class="c-train" cx="409.5" cy="159.9" r="3.2"><title>Training · 2005-03: slope 1.18 pp, return +0.7%</title></circle>
+<circle class="c-train" cx="419.2" cy="184.0" r="3.2"><title>Training · 2005-04: slope 1.24 pp, return -2.6%</title></circle>
+<circle class="c-train" cx="404.5" cy="193.8" r="3.2"><title>Training · 2005-05: slope 1.16 pp, return -4.0%</title></circle>
+<circle class="c-train" cx="411.1" cy="209.0" r="3.2"><title>Training · 2005-06: slope 1.19 pp, return -6.1%</title></circle>
+<circle class="c-train" cx="388.3" cy="195.6" r="3.2"><title>Training · 2005-07: slope 1.07 pp, return -4.3%</title></circle>
+<circle class="c-train" cx="367.2" cy="194.3" r="3.2"><title>Training · 2005-08: slope 0.95 pp, return -4.1%</title></circle>
+<circle class="c-train" cx="344.2" cy="189.1" r="3.2"><title>Training · 2005-09: slope 0.83 pp, return -3.4%</title></circle>
+<circle class="c-train" cx="342.0" cy="177.0" r="3.2"><title>Training · 2005-10: slope 0.81 pp, return -1.7%</title></circle>
+<circle class="c-train" cx="320.0" cy="170.5" r="3.2"><title>Training · 2005-11: slope 0.69 pp, return -0.8%</title></circle>
+<circle class="c-train" cx="266.3" cy="205.6" r="3.2"><title>Training · 2005-12: slope 0.40 pp, return -5.6%</title></circle>
+<circle class="c-train" cx="291.5" cy="196.8" r="3.2"><title>Training · 2006-01: slope 0.54 pp, return -4.4%</title></circle>
+<circle class="c-train" cx="280.2" cy="187.0" r="3.2"><title>Training · 2006-02: slope 0.48 pp, return -3.1%</title></circle>
+<circle class="c-train" cx="285.3" cy="174.0" r="3.2"><title>Training · 2006-03: slope 0.50 pp, return -1.3%</title></circle>
+<circle class="c-train" cx="301.0" cy="167.6" r="3.2"><title>Training · 2006-04: slope 0.59 pp, return -0.4%</title></circle>
+<circle class="c-train" cx="301.6" cy="184.3" r="3.2"><title>Training · 2006-05: slope 0.59 pp, return -2.7%</title></circle>
+<circle class="c-train" cx="286.2" cy="187.5" r="3.2"><title>Training · 2006-06: slope 0.51 pp, return -3.1%</title></circle>
+<circle class="c-train" cx="268.8" cy="188.4" r="3.2"><title>Training · 2006-07: slope 0.41 pp, return -3.3%</title></circle>
+<circle class="c-train" cx="237.4" cy="197.9" r="3.2"><title>Training · 2006-08: slope 0.24 pp, return -4.6%</title></circle>
+<circle class="c-train" cx="219.8" cy="207.7" r="3.2"><title>Training · 2006-09: slope 0.15 pp, return -5.9%</title></circle>
+<circle class="c-train" cx="209.1" cy="198.5" r="3.2"><title>Training · 2006-10: slope 0.09 pp, return -4.7%</title></circle>
+<circle class="c-train" cx="205.4" cy="196.4" r="3.2"><title>Training · 2006-11: slope 0.07 pp, return -4.4%</title></circle>
+<circle class="c-train" cx="209.6" cy="191.1" r="3.2"><title>Training · 2006-12: slope 0.09 pp, return -3.6%</title></circle>
+<circle class="c-train" cx="220.2" cy="157.0" r="3.2"><title>Training · 2007-01: slope 0.15 pp, return +1.1%</title></circle>
+<circle class="c-train" cx="214.9" cy="166.7" r="3.2"><title>Training · 2007-02: slope 0.12 pp, return -0.3%</title></circle>
+<circle class="c-train" cx="207.0" cy="165.7" r="3.2"><title>Training · 2007-03: slope 0.08 pp, return -0.1%</title></circle>
+<circle class="c-train" cx="205.4" cy="171.8" r="3.2"><title>Training · 2007-04: slope 0.07 pp, return -1.0%</title></circle>
+<circle class="c-train" cx="203.7" cy="169.9" r="3.2"><title>Training · 2007-05: slope 0.06 pp, return -0.7%</title></circle>
+<circle class="c-train" cx="216.2" cy="175.7" r="3.2"><title>Training · 2007-06: slope 0.13 pp, return -1.5%</title></circle>
+<circle class="c-train" cx="207.6" cy="172.3" r="3.2"><title>Training · 2007-07: slope 0.08 pp, return -1.0%</title></circle>
+<circle class="c-train" cx="246.5" cy="160.5" r="3.2"><title>Training · 2007-08: slope 0.29 pp, return +0.6%</title></circle>
+<circle class="c-train" cx="256.4" cy="154.5" r="3.2"><title>Training · 2007-09: slope 0.35 pp, return +1.4%</title></circle>
+<circle class="c-train" cx="235.2" cy="155.5" r="3.2"><title>Training · 2007-10: slope 0.23 pp, return +1.3%</title></circle>
+<circle class="c-train" cx="265.2" cy="128.4" r="3.2"><title>Training · 2007-11: slope 0.39 pp, return +5.0%</title></circle>
+<circle class="c-train" cx="259.3" cy="110.7" r="3.2"><title>Training · 2007-12: slope 0.36 pp, return +7.5%</title></circle>
+<circle class="c-train" cx="307.2" cy="150.7" r="3.2"><title>Training · 2008-01: slope 0.62 pp, return +1.9%</title></circle>
+<circle class="c-train" cx="350.2" cy="136.6" r="3.2"><title>Training · 2008-02: slope 0.86 pp, return +3.9%</title></circle>
+<circle class="c-train" cx="291.0" cy="128.4" r="3.2"><title>Training · 2008-03: slope 0.54 pp, return +5.0%</title></circle>
+<circle class="c-train" cx="277.6" cy="117.2" r="3.2"><title>Training · 2008-04: slope 0.46 pp, return +6.6%</title></circle>
+<circle class="c-train" cx="236.5" cy="130.1" r="3.2"><title>Training · 2008-05: slope 0.24 pp, return +4.8%</title></circle>
+<circle class="c-train" cx="213.6" cy="104.4" r="3.2"><title>Training · 2008-06: slope 0.11 pp, return +8.3%</title></circle>
+<circle class="c-train" cx="232.1" cy="102.2" r="3.2"><title>Training · 2008-07: slope 0.21 pp, return +8.6%</title></circle>
+<circle class="c-train" cx="231.7" cy="111.4" r="3.2"><title>Training · 2008-08: slope 0.21 pp, return +7.4%</title></circle>
+<circle class="c-train" cx="330.7" cy="104.2" r="3.2"><title>Training · 2008-09: slope 0.75 pp, return +8.4%</title></circle>
+<circle class="c-train" cx="481.9" cy="107.0" r="3.2"><title>Training · 2008-10: slope 1.58 pp, return +8.0%</title></circle>
+<circle class="c-train" cx="448.8" cy="129.1" r="3.2"><title>Training · 2008-11: slope 1.40 pp, return +4.9%</title></circle>
+<circle class="c-train" cx="476.6" cy="145.9" r="3.2"><title>Training · 2008-12: slope 1.55 pp, return +2.6%</title></circle>
+<circle class="c-train" cx="602.0" cy="110.3" r="3.2"><title>Training · 2009-01: slope 2.24 pp, return +7.5%</title></circle>
+<circle class="c-train" cx="613.0" cy="109.2" r="3.2"><title>Training · 2009-02: slope 2.30 pp, return +7.7%</title></circle>
+<circle class="c-train" cx="615.9" cy="112.6" r="3.2"><title>Training · 2009-03: slope 2.31 pp, return +7.2%</title></circle>
+<circle class="c-train" cx="606.4" cy="107.8" r="3.2"><title>Training · 2009-04: slope 2.26 pp, return +7.9%</title></circle>
+<circle class="c-train" cx="677.9" cy="53.5" r="3.2"><title>Training · 2009-05: slope 2.65 pp, return +15.4%</title></circle>
+<circle class="c-train" cx="647.7" cy="68.9" r="3.2"><title>Training · 2009-06: slope 2.49 pp, return +13.2%</title></circle>
+<circle class="c-train" cx="615.2" cy="85.2" r="3.2"><title>Training · 2009-07: slope 2.31 pp, return +11.0%</title></circle>
+<circle class="c-train" cx="599.1" cy="56.3" r="3.2"><title>Training · 2009-08: slope 2.22 pp, return +15.0%</title></circle>
+<circle class="c-train" cx="615.2" cy="71.9" r="3.2"><title>Training · 2009-09: slope 2.31 pp, return +12.8%</title></circle>
+<circle class="c-train" cx="604.4" cy="81.7" r="3.2"><title>Training · 2009-10: slope 2.25 pp, return +11.5%</title></circle>
+<circle class="c-train" cx="601.3" cy="105.5" r="3.2"><title>Training · 2009-11: slope 2.23 pp, return +8.2%</title></circle>
+<circle class="c-train" cx="628.5" cy="107.7" r="3.2"><title>Training · 2009-12: slope 2.38 pp, return +7.9%</title></circle>
+<circle class="c-train" cx="634.7" cy="124.2" r="3.2"><title>Training · 2010-01: slope 2.42 pp, return +5.6%</title></circle>
+<circle class="c-train" cx="643.5" cy="135.2" r="3.2"><title>Training · 2010-02: slope 2.46 pp, return +4.1%</title></circle>
+<circle class="c-train" cx="633.8" cy="149.7" r="3.2"><title>Training · 2010-03: slope 2.41 pp, return +2.1%</title></circle>
+<circle class="c-train" cx="629.3" cy="148.3" r="3.2"><title>Training · 2010-04: slope 2.38 pp, return +2.3%</title></circle>
+<circle class="c-train" cx="637.3" cy="161.2" r="3.2"><title>Training · 2010-05: slope 2.43 pp, return +0.5%</title></circle>
+<circle class="c-train" cx="619.6" cy="162.4" r="3.2"><title>Training · 2010-06: slope 2.33 pp, return +0.3%</title></circle>
+<circle class="c-train" cx="583.9" cy="141.0" r="3.2"><title>Training · 2010-07: slope 2.14 pp, return +3.3%</title></circle>
+<circle class="c-train" cx="532.2" cy="158.4" r="3.2"><title>Training · 2010-08: slope 1.85 pp, return +0.9%</title></circle>
+<circle class="c-train" cx="517.3" cy="128.8" r="3.2"><title>Training · 2010-09: slope 1.77 pp, return +5.0%</title></circle>
+<circle class="c-train" cx="521.6" cy="135.1" r="3.2"><title>Training · 2010-10: slope 1.80 pp, return +4.1%</title></circle>
+<circle class="c-train" cx="581.2" cy="135.4" r="3.2"><title>Training · 2010-11: slope 2.12 pp, return +4.1%</title></circle>
+<circle class="c-train" cx="638.0" cy="89.4" r="3.2"><title>Training · 2010-12: slope 2.43 pp, return +10.4%</title></circle>
+<circle class="c-train" cx="560.9" cy="81.5" r="3.2"><title>Training · 2011-01: slope 2.01 pp, return +11.5%</title></circle>
+<circle class="c-train" cx="551.9" cy="78.1" r="3.2"><title>Training · 2011-02: slope 1.96 pp, return +12.0%</title></circle>
+<circle class="c-train" cx="534.5" cy="66.8" r="3.2"><title>Training · 2011-03: slope 1.87 pp, return +13.5%</title></circle>
+<circle class="c-train" cx="503.1" cy="67.1" r="3.2"><title>Training · 2011-04: slope 1.70 pp, return +13.5%</title></circle>
+<circle class="c-train" cx="502.9" cy="44.0" r="3.2"><title>Training · 2011-05: slope 1.69 pp, return +16.7%</title></circle>
+<circle class="c-train" cx="513.9" cy="68.3" r="3.2"><title>Training · 2011-06: slope 1.75 pp, return +13.3%</title></circle>
+<circle class="c-train" cx="510.9" cy="61.8" r="3.2"><title>Training · 2011-07: slope 1.74 pp, return +14.2%</title></circle>
+<circle class="c-train" cx="541.3" cy="82.7" r="3.2"><title>Training · 2011-08: slope 1.90 pp, return +11.3%</title></circle>
+<circle class="c-train" cx="510.9" cy="102.2" r="3.2"><title>Training · 2011-09: slope 1.74 pp, return +8.7%</title></circle>
+<circle class="c-train" cx="555.0" cy="81.5" r="3.2"><title>Training · 2011-10: slope 1.98 pp, return +11.5%</title></circle>
+<circle class="c-train" cx="619.0" cy="49.6" r="3.2"><title>Training · 2011-11: slope 2.33 pp, return +15.9%</title></circle>
+<circle class="c-train" cx="602.6" cy="73.9" r="3.2"><title>Training · 2011-12: slope 2.24 pp, return +12.6%</title></circle>
+<circle class="c-train" cx="598.4" cy="93.9" r="3.2"><title>Training · 2012-01: slope 2.22 pp, return +9.8%</title></circle>
+<circle class="c-train" cx="598.7" cy="88.1" r="3.2"><title>Training · 2012-02: slope 2.22 pp, return +10.6%</title></circle>
+<circle class="c-train" cx="596.7" cy="79.7" r="3.2"><title>Training · 2012-03: slope 2.21 pp, return +11.8%</title></circle>
+<circle class="c-train" cx="586.7" cy="75.8" r="3.2"><title>Training · 2012-04: slope 2.15 pp, return +12.3%</title></circle>
+<circle class="c-train" cx="507.3" cy="136.4" r="3.2"><title>Training · 2012-05: slope 1.72 pp, return +3.9%</title></circle>
+<circle class="c-train" cx="567.5" cy="125.6" r="3.2"><title>Training · 2012-06: slope 2.05 pp, return +5.4%</title></circle>
+<circle class="c-train" cx="539.5" cy="144.7" r="3.2"><title>Training · 2012-07: slope 1.89 pp, return +2.8%</title></circle>
+<circle class="c-train" cx="540.6" cy="156.1" r="3.2"><title>Training · 2012-08: slope 1.90 pp, return +1.2%</title></circle>
+<circle class="c-train" cx="534.9" cy="146.4" r="3.2"><title>Training · 2012-09: slope 1.87 pp, return +2.5%</title></circle>
+<circle class="c-train" cx="534.0" cy="138.4" r="3.2"><title>Training · 2012-10: slope 1.86 pp, return +3.6%</title></circle>
+<circle class="c-train" cx="514.8" cy="151.6" r="3.2"><title>Training · 2012-11: slope 1.76 pp, return +1.8%</title></circle>
+<circle class="c-train" cx="510.4" cy="174.2" r="3.2"><title>Training · 2012-12: slope 1.74 pp, return -1.3%</title></circle>
+<circle class="c-train" cx="504.9" cy="131.1" r="3.2"><title>Training · 2013-01: slope 1.71 pp, return +4.7%</title></circle>
+<circle class="c-train" cx="518.3" cy="139.5" r="3.2"><title>Training · 2013-02: slope 1.78 pp, return +3.5%</title></circle>
+<circle class="c-train" cx="502.7" cy="144.6" r="3.2"><title>Training · 2013-03: slope 1.69 pp, return +2.8%</title></circle>
+<circle class="c-train" cx="468.9" cy="153.4" r="3.2"><title>Training · 2013-04: slope 1.51 pp, return +1.6%</title></circle>
+<circle class="c-train" cx="506.7" cy="121.6" r="3.2"><title>Training · 2013-05: slope 1.72 pp, return +6.0%</title></circle>
+<circle class="c-train" cx="529.2" cy="93.3" r="3.2"><title>Training · 2013-06: slope 1.84 pp, return +9.9%</title></circle>
+<circle class="c-train" cx="517.0" cy="100.1" r="3.2"><title>Training · 2013-07: slope 1.77 pp, return +8.9%</title></circle>
+<circle class="c-train" cx="540.8" cy="66.1" r="3.2"><title>Training · 2013-08: slope 1.90 pp, return +13.6%</title></circle>
+<circle class="c-train" cx="528.9" cy="75.5" r="3.2"><title>Training · 2013-09: slope 1.84 pp, return +12.3%</title></circle>
+<circle class="c-train" cx="522.8" cy="77.4" r="3.2"><title>Training · 2013-10: slope 1.80 pp, return +12.1%</title></circle>
+<circle class="c-train" cx="530.3" cy="65.5" r="3.2"><title>Training · 2013-11: slope 1.84 pp, return +13.7%</title></circle>
+<circle class="c-train" cx="557.6" cy="38.0" r="3.2"><title>Training · 2013-12: slope 1.99 pp, return +17.5%</title></circle>
+<circle class="c-train" cx="519.9" cy="48.4" r="3.2"><title>Training · 2014-01: slope 1.79 pp, return +16.1%</title></circle>
+<circle class="c-train" cx="508.6" cy="47.8" r="3.2"><title>Training · 2014-02: slope 1.73 pp, return +16.2%</title></circle>
+<circle class="c-train" cx="494.9" cy="47.1" r="3.2"><title>Training · 2014-03: slope 1.65 pp, return +16.3%</title></circle>
+<circle class="c-train" cx="478.9" cy="63.7" r="3.2"><title>Training · 2014-04: slope 1.56 pp, return +14.0%</title></circle>
+<circle class="c-train" cx="466.3" cy="86.0" r="3.2"><title>Training · 2014-05: slope 1.49 pp, return +10.9%</title></circle>
+<circle class="c-train" cx="453.2" cy="114.8" r="3.2"><title>Training · 2014-06: slope 1.42 pp, return +6.9%</title></circle>
+<circle class="c-train" cx="436.9" cy="107.7" r="3.2"><title>Training · 2014-07: slope 1.33 pp, return +7.9%</title></circle>
+<circle class="c-train" cx="390.4" cy="135.3" r="3.2"><title>Training · 2014-08: slope 1.08 pp, return +4.1%</title></circle>
+<circle class="c-train" cx="404.3" cy="125.9" r="3.2"><title>Training · 2014-09: slope 1.16 pp, return +5.4%</title></circle>
+<circle class="c-train" cx="384.4" cy="128.2" r="3.2"><title>Training · 2014-10: slope 1.05 pp, return +5.1%</title></circle>
+<circle class="c-train" cx="351.9" cy="135.9" r="3.2"><title>Training · 2014-11: slope 0.87 pp, return +4.0%</title></circle>
+<circle class="c-train" cx="333.0" cy="158.9" r="3.2"><title>Training · 2014-12: slope 0.77 pp, return +0.8%</title></circle>
+<circle class="c-test" cx="358.6" cy="154.2" r="3.2"><title>Test · 2016-01: slope 0.91 pp, return +1.5%</title></circle>
+<circle class="c-test" cx="331.0" cy="153.3" r="3.2"><title>Test · 2016-02: slope 0.75 pp, return +1.6%</title></circle>
+<circle class="c-test" cx="330.8" cy="159.2" r="3.2"><title>Test · 2016-03: slope 0.75 pp, return +0.8%</title></circle>
+<circle class="c-test" cx="347.8" cy="153.4" r="3.2"><title>Test · 2016-04: slope 0.85 pp, return +1.6%</title></circle>
+<circle class="c-test" cx="329.9" cy="160.2" r="3.2"><title>Test · 2016-05: slope 0.75 pp, return +0.6%</title></circle>
+<circle class="c-test" cx="294.8" cy="195.4" r="3.2"><title>Test · 2016-06: slope 0.56 pp, return -4.2%</title></circle>
+<circle class="c-test" cx="284.9" cy="200.6" r="3.2"><title>Test · 2016-07: slope 0.50 pp, return -5.0%</title></circle>
+<circle class="c-test" cx="291.0" cy="185.9" r="3.2"><title>Test · 2016-08: slope 0.54 pp, return -2.9%</title></circle>
+<circle class="c-test" cx="295.2" cy="196.9" r="3.2"><title>Test · 2016-09: slope 0.56 pp, return -4.4%</title></circle>
+<circle class="c-test" cx="340.5" cy="169.5" r="3.2"><title>Test · 2016-10: slope 0.81 pp, return -0.7%</title></circle>
+<circle class="c-test" cx="385.7" cy="160.2" r="3.2"><title>Test · 2016-11: slope 1.05 pp, return +0.6%</title></circle>
+<circle class="c-test" cx="386.6" cy="167.0" r="3.2"><title>Test · 2016-12: slope 1.06 pp, return -0.3%</title></circle>
+<circle class="c-test" cx="410.6" cy="163.7" r="3.2"><title>Test · 2017-01: slope 1.19 pp, return +0.1%</title></circle>
+<circle class="c-test" cx="402.9" cy="179.8" r="3.2"><title>Test · 2017-02: slope 1.15 pp, return -2.1%</title></circle>
+<circle class="c-test" cx="396.1" cy="161.1" r="3.2"><title>Test · 2017-03: slope 1.11 pp, return +0.5%</title></circle>
+<circle class="c-test" cx="396.8" cy="166.0" r="3.2"><title>Test · 2017-04: slope 1.11 pp, return -0.2%</title></circle>
+<circle class="c-test" cx="393.9" cy="152.9" r="3.2"><title>Test · 2017-05: slope 1.10 pp, return +1.6%</title></circle>
+<circle class="c-test" cx="399.2" cy="139.1" r="3.2"><title>Test · 2017-06: slope 1.13 pp, return +3.5%</title></circle>
+<circle class="c-test" cx="420.8" cy="141.3" r="3.2"><title>Test · 2017-07: slope 1.25 pp, return +3.2%</title></circle>
+<circle class="c-test" cx="397.8" cy="149.3" r="3.2"><title>Test · 2017-08: slope 1.12 pp, return +2.1%</title></circle>
+<circle class="c-test" cx="415.5" cy="149.2" r="3.2"><title>Test · 2017-09: slope 1.22 pp, return +2.1%</title></circle>
+<circle class="c-test" cx="409.6" cy="149.5" r="3.2"><title>Test · 2017-10: slope 1.18 pp, return +2.1%</title></circle>
+<circle class="c-test" cx="401.4" cy="145.3" r="3.2"><title>Test · 2017-11: slope 1.14 pp, return +2.7%</title></circle>
+<circle class="c-test" cx="404.7" cy="136.3" r="3.2"><title>Test · 2017-12: slope 1.16 pp, return +3.9%</title></circle>
+<circle class="c-test" cx="419.0" cy="115.4" r="3.2"><title>Test · 2018-01: slope 1.24 pp, return +6.8%</title></circle>
+<circle class="c-test" cx="427.6" cy="117.7" r="3.2"><title>Test · 2018-02: slope 1.28 pp, return +6.5%</title></circle>
+<circle class="c-test" cx="404.9" cy="114.0" r="3.2"><title>Test · 2018-03: slope 1.16 pp, return +7.0%</title></circle>
+<circle class="c-test" cx="412.6" cy="114.0" r="3.2"><title>Test · 2018-04: slope 1.20 pp, return +7.0%</title></circle>
+<circle class="c-test" cx="393.2" cy="116.6" r="3.2"><title>Test · 2018-05: slope 1.09 pp, return +6.7%</title></circle>
+<circle class="c-test" cx="387.2" cy="110.6" r="3.2"><title>Test · 2018-06: slope 1.06 pp, return +7.5%</title></circle>
+<circle class="c-test" cx="384.8" cy="97.3" r="3.2"><title>Test · 2018-07: slope 1.05 pp, return +9.3%</title></circle>
+<circle class="c-test" cx="375.8" cy="86.9" r="3.2"><title>Test · 2018-08: slope 1.00 pp, return +10.8%</title></circle>
+<circle class="c-test" cx="385.9" cy="86.1" r="3.2"><title>Test · 2018-09: slope 1.05 pp, return +10.9%</title></circle>
+<circle class="c-test" cx="387.7" cy="100.9" r="3.2"><title>Test · 2018-10: slope 1.06 pp, return +8.8%</title></circle>
+<circle class="c-test" cx="376.9" cy="110.2" r="3.2"><title>Test · 2018-11: slope 1.00 pp, return +7.5%</title></circle>
+<circle class="c-test" cx="371.2" cy="123.5" r="3.2"><title>Test · 2018-12: slope 0.97 pp, return +5.7%</title></circle>
+<circle class="c-test" cx="333.9" cy="117.7" r="3.2"><title>Test · 2019-01: slope 0.77 pp, return +6.5%</title></circle>
+<circle class="c-test" cx="333.2" cy="104.0" r="3.2"><title>Test · 2019-02: slope 0.77 pp, return +8.4%</title></circle>
+<circle class="c-test" cx="304.1" cy="131.0" r="3.2"><title>Test · 2019-03: slope 0.61 pp, return +4.7%</title></circle>
+<circle class="c-test" cx="315.7" cy="121.9" r="3.2"><title>Test · 2019-04: slope 0.67 pp, return +5.9%</title></circle>
+<circle class="c-test" cx="294.6" cy="143.1" r="3.2"><title>Test · 2019-05: slope 0.56 pp, return +3.0%</title></circle>
+<circle class="c-test" cx="282.0" cy="145.9" r="3.2"><title>Test · 2019-06: slope 0.49 pp, return +2.6%</title></circle>
+<circle class="c-test" cx="266.8" cy="152.5" r="3.2"><title>Test · 2019-07: slope 0.40 pp, return +1.7%</title></circle>
+<circle class="c-test" cx="243.8" cy="178.0" r="3.2"><title>Test · 2019-08: slope 0.28 pp, return -1.8%</title></circle>
+<circle class="c-test" cx="245.3" cy="161.7" r="3.2"><title>Test · 2019-09: slope 0.28 pp, return +0.4%</title></circle>
+<circle class="c-test" cx="253.3" cy="144.0" r="3.2"><title>Test · 2019-10: slope 0.33 pp, return +2.9%</title></circle>
+<circle class="c-test" cx="257.1" cy="143.1" r="3.2"><title>Test · 2019-11: slope 0.35 pp, return +3.0%</title></circle>
+<circle class="c-test" cx="280.4" cy="131.0" r="3.2"><title>Test · 2019-12: slope 0.48 pp, return +4.7%</title></circle>
+<circle class="c-test" cx="244.7" cy="152.4" r="3.2"><title>Test · 2020-01: slope 0.28 pp, return +1.7%</title></circle>
+<circle class="c-test" cx="232.3" cy="181.1" r="3.2"><title>Test · 2020-02: slope 0.21 pp, return -2.2%</title></circle>
+<circle class="c-test" cx="246.5" cy="167.3" r="3.2"><title>Test · 2020-03: slope 0.29 pp, return -0.3%</title></circle>
+<circle class="c-test" cx="238.5" cy="177.0" r="3.2"><title>Test · 2020-04: slope 0.25 pp, return -1.7%</title></circle>
+<circle class="c-test" cx="243.4" cy="172.1" r="3.2"><title>Test · 2020-05: slope 0.28 pp, return -1.0%</title></circle>
+<circle class="c-test" cx="237.6" cy="175.2" r="3.2"><title>Test · 2020-06: slope 0.24 pp, return -1.4%</title></circle>
+<circle class="c-test" cx="232.6" cy="163.1" r="3.2"><title>Test · 2020-07: slope 0.22 pp, return +0.2%</title></circle>
+<circle class="c-test" cx="246.5" cy="157.8" r="3.2"><title>Test · 2020-08: slope 0.29 pp, return +1.0%</title></circle>
+<circle class="c-test" cx="229.2" cy="180.6" r="3.2"><title>Test · 2020-09: slope 0.20 pp, return -2.2%</title></circle>
+<circle class="c-test" cx="229.2" cy="195.6" r="3.2"><title>Test · 2020-10: slope 0.20 pp, return -4.3%</title></circle>
+<circle class="c-test" cx="230.3" cy="173.6" r="3.2"><title>Test · 2020-11: slope 0.20 pp, return -1.2%</title></circle>
+<circle class="c-test" cx="229.2" cy="185.3" r="3.2"><title>Test · 2020-12: slope 0.20 pp, return -2.8%</title></circle>
+<circle class="c-test" cx="237.2" cy="196.0" r="3.2"><title>Test · 2021-01: slope 0.24 pp, return -4.3%</title></circle>
+<circle class="c-test" cx="270.1" cy="189.2" r="3.2"><title>Test · 2021-02: slope 0.42 pp, return -3.4%</title></circle>
+<circle class="c-test" cx="274.1" cy="218.8" r="3.2"><title>Test · 2021-03: slope 0.44 pp, return -7.5%</title></circle>
+<circle class="c-test" cx="289.1" cy="232.7" r="3.2"><title>Test · 2021-04: slope 0.53 pp, return -9.4%</title></circle>
+<circle class="c-test" cx="293.2" cy="248.1" r="3.2"><title>Test · 2021-05: slope 0.55 pp, return -11.5%</title></circle>
+<circle class="c-test" cx="283.5" cy="268.9" r="3.2"><title>Test · 2021-06: slope 0.49 pp, return -14.4%</title></circle>
+<circle class="c-test" cx="259.7" cy="248.1" r="3.2"><title>Test · 2021-07: slope 0.36 pp, return -11.5%</title></circle>
+<circle class="c-test" cx="261.2" cy="288.4" r="3.2"><title>Test · 2021-08: slope 0.37 pp, return -17.1%</title></circle>
+<circle class="c-test" cx="293.7" cy="309.6" r="3.2"><title>Test · 2021-09: slope 0.55 pp, return -20.0%</title></circle>
+<circle class="c-test" cx="293.9" cy="308.4" r="3.2"><title>Test · 2021-10: slope 0.55 pp, return -19.8%</title></circle>
+<circle class="c-test" cx="278.2" cy="313.7" r="3.2"><title>Test · 2021-11: slope 0.47 pp, return -20.6%</title></circle>
+<circle class="c-test" cx="282.9" cy="338.3" r="3.2"><title>Test · 2021-12: slope 0.49 pp, return -24.0%</title></circle>
+<circle class="c-test" cx="302.9" cy="308.7" r="3.2"><title>Test · 2022-01: slope 0.60 pp, return -19.9%</title></circle>
+<circle class="c-test" cx="330.5" cy="324.1" r="3.2"><title>Test · 2022-02: slope 0.75 pp, return -22.0%</title></circle>
+<circle class="c-test" cx="321.9" cy="272.1" r="3.2"><title>Test · 2022-03: slope 0.70 pp, return -14.8%</title></circle>
+<circle class="c-test" cx="325.9" cy="252.8" r="3.2"><title>Test · 2022-04: slope 0.73 pp, return -12.2%</title></circle>
+<circle class="c-test" cx="350.8" cy="229.5" r="3.2"><title>Test · 2022-05: slope 0.86 pp, return -8.9%</title></circle>
+<circle class="c-test" cx="349.5" cy="221.6" r="3.2"><title>Test · 2022-06: slope 0.85 pp, return -7.8%</title></circle>
+<circle class="c-test" cx="316.4" cy="263.4" r="3.2"><title>Test · 2022-07: slope 0.67 pp, return -13.6%</title></circle>
+<circle class="c-test" cx="283.8" cy="222.0" r="3.2"><title>Test · 2022-08: slope 0.50 pp, return -7.9%</title></circle>
+<circle class="c-test" cx="278.9" cy="206.9" r="3.2"><title>Test · 2022-09: slope 0.47 pp, return -5.8%</title></circle>
+<circle class="c-test" cx="251.5" cy="198.2" r="3.2"><title>Test · 2022-10: slope 0.32 pp, return -4.6%</title></circle>
+<circle class="c-test" cx="185.1" cy="197.5" r="3.2"><title>Test · 2022-11: slope -0.04 pp, return -4.5%</title></circle>
+<circle class="c-test" cx="191.3" cy="129.5" r="3.2"><title>Test · 2022-12: slope -0.01 pp, return +4.9%</title></circle>
+<circle class="c-test" cx="159.1" cy="160.4" r="3.2"><title>Test · 2023-01: slope -0.19 pp, return +0.6%</title></circle>
+<circle class="c-test" cx="134.1" cy="147.5" r="3.2"><title>Test · 2023-02: slope -0.32 pp, return +2.4%</title></circle>
+<circle class="c-test" cx="154.4" cy="162.6" r="3.2"><title>Test · 2023-03: slope -0.21 pp, return +0.3%</title></circle>
+<circle class="c-test" cx="149.3" cy="178.9" r="3.2"><title>Test · 2023-04: slope -0.24 pp, return -1.9%</title></circle>
+<circle class="c-test" cx="145.6" cy="188.0" r="3.2"><title>Test · 2023-05: slope -0.26 pp, return -3.2%</title></circle>
+<circle class="c-test" cx="81.2" cy="168.7" r="3.2"><title>Test · 2023-06: slope -0.61 pp, return -0.5%</title></circle>
+<circle class="c-test" cx="106.8" cy="153.7" r="3.2"><title>Test · 2023-07: slope -0.47 pp, return +1.5%</title></circle>
+<circle class="c-test" cx="122.9" cy="155.5" r="3.2"><title>Test · 2023-08: slope -0.38 pp, return +1.3%</title></circle>
+<circle class="c-test" cx="141.8" cy="124.0" r="3.2"><title>Test · 2023-09: slope -0.28 pp, return +5.6%</title></circle>
+<circle class="c-test" cx="163.0" cy="146.2" r="3.2"><title>Test · 2023-10: slope -0.17 pp, return +2.6%</title></circle>
+<circle class="c-test" cx="142.3" cy="145.0" r="3.2"><title>Test · 2023-11: slope -0.28 pp, return +2.7%</title></circle>
+<circle class="c-test" cx="128.2" cy="192.4" r="3.2"><title>Test · 2023-12: slope -0.35 pp, return -3.8%</title></circle>
+<circle class="c-test" cx="155.1" cy="184.3" r="3.2"><title>Test · 2024-01: slope -0.21 pp, return -2.7%</title></circle>
+<circle class="c-test" cx="116.2" cy="166.4" r="3.2"><title>Test · 2024-02: slope -0.42 pp, return -0.2%</title></circle>
+<circle class="c-test" cx="113.1" cy="193.5" r="3.2"><title>Test · 2024-03: slope -0.44 pp, return -4.0%</title></circle>
+<circle class="c-test" cx="127.3" cy="158.9" r="3.2"><title>Test · 2024-04: slope -0.36 pp, return +0.8%</title></circle>
+<circle class="c-test" cx="135.0" cy="157.8" r="3.2"><title>Test · 2024-05: slope -0.32 pp, return +1.0%</title></circle>
+<circle class="c-test" cx="138.8" cy="175.1" r="3.2"><title>Test · 2024-06: slope -0.30 pp, return -1.4%</title></circle>
+<circle class="c-test" cx="146.9" cy="191.7" r="3.2"><title>Test · 2024-07: slope -0.25 pp, return -3.7%</title></circle>
+<circle class="c-test" cx="198.6" cy="186.8" r="3.2"><title>Test · 2024-08: slope 0.03 pp, return -3.0%</title></circle>
+<circle class="c-test" cx="230.3" cy="195.7" r="3.2"><title>Test · 2024-09: slope 0.20 pp, return -4.3%</title></circle>
+<circle class="c-test" cx="244.0" cy="171.8" r="3.2"><title>Test · 2024-10: slope 0.28 pp, return -1.0%</title></circle>
+<circle class="c-test" cx="243.1" cy="197.3" r="3.2"><title>Test · 2024-11: slope 0.27 pp, return -4.5%</title></circle>
+<circle class="c-test" cx="272.9" cy="189.8" r="3.2"><title>Test · 2024-12: slope 0.44 pp, return -3.5%</title></circle>
+<circle class="c-test" cx="280.0" cy="180.6" r="3.2"><title>Test · 2025-01: slope 0.47 pp, return -2.2%</title></circle>
+<circle class="c-test" cx="283.7" cy="172.8" r="3.2"><title>Test · 2025-02: slope 0.49 pp, return -1.1%</title></circle>
+<circle class="c-test" cx="337.1" cy="173.8" r="3.2"><title>Test · 2025-03: slope 0.79 pp, return -1.2%</title></circle>
+<circle class="c-test" cx="350.0" cy="189.3" r="3.2"><title>Test · 2025-04: slope 0.86 pp, return -3.4%</title></circle>
+<circle class="c-test" cx="344.9" cy="180.7" r="3.2"><title>Test · 2025-05: slope 0.83 pp, return -2.2%</title></circle>
+<circle class="c-test" cx="345.6" cy="170.2" r="3.2"><title>Test · 2025-06: slope 0.83 pp, return -0.8%</title></circle>
+<circle class="c-test" cx="344.4" cy="184.3" r="3.2"><title>Test · 2025-07: slope 0.83 pp, return -2.7%</title></circle>
+<circle class="c-test" cx="351.1" cy="190.2" r="3.2"><title>Test · 2025-08: slope 0.86 pp, return -3.5%</title></circle>
+<circle class="c-test" cx="337.2" cy="207.4" r="3.2"><title>Test · 2025-09: slope 0.79 pp, return -5.9%</title></circle>
+<circle class="c-test" cx="334.3" cy="197.5" r="3.2"><title>Test · 2025-10: slope 0.77 pp, return -4.5%</title></circle>
+<circle class="c-test" cx="333.0" cy="190.3" r="3.2"><title>Test · 2025-11: slope 0.77 pp, return -3.5%</title></circle>
+<path class="c-poly" d="M65.1,1371.9 L69.7,1279.4 L74.2,1192.3 L78.8,1110.3 L83.3,1033.3 L87.8,960.9 L92.4,893.1 L96.9,829.6 L101.5,770.3 L106.0,714.9 L110.5,663.2 L115.1,615.1 L119.6,570.4 L124.1,529.0 L128.7,490.6 L133.2,455.2 L137.8,422.5 L142.3,392.4 L146.8,364.8 L151.4,339.6 L155.9,316.6 L160.5,295.6 L165.0,276.6 L169.5,259.4 L174.1,244.0 L178.6,230.2 L183.1,217.8 L187.7,206.9 L192.2,197.2 L196.8,188.8 L201.3,181.5 L205.8,175.2 L210.4,169.8 L214.9,165.3 L219.5,161.6 L224.0,158.6 L228.5,156.3 L233.1,154.5 L237.6,153.3 L242.1,152.5 L246.7,152.1 L251.2,152.0 L255.8,152.3 L260.3,152.8 L264.8,153.5 L269.4,154.4 L273.9,155.4 L278.5,156.6 L283.0,157.7 L287.5,158.9 L292.1,160.1 L296.6,161.3 L301.1,162.5 L305.7,163.5 L310.2,164.5 L314.8,165.4 L319.3,166.1 L323.8,166.8 L328.4,167.3 L332.9,167.6 L337.5,167.8 L342.0,167.8 L346.5,167.6 L351.1,167.3 L355.6,166.8 L360.1,166.1 L364.7,165.3 L369.2,164.3 L373.8,163.1 L378.3,161.8 L382.8,160.3 L387.4,158.7 L391.9,156.9 L396.5,155.0 L401.0,153.0 L405.5,150.9 L410.1,148.7 L414.6,146.4 L419.1,144.0 L423.7,141.6 L428.2,139.1 L432.8,136.6 L437.3,134.1 L441.8,131.5 L446.4,129.0 L450.9,126.5 L455.5,124.0 L460.0,121.5 L464.5,119.1 L469.1,116.8 L473.6,114.6 L478.2,112.4 L482.7,110.4 L487.2,108.4 L491.8,106.6 L496.3,104.9 L500.8,103.4 L505.4,101.9 L509.9,100.7 L514.5,99.6 L519.0,98.6 L523.5,97.9 L528.1,97.2 L532.6,96.8 L537.2,96.5 L541.7,96.4 L546.2,96.4 L550.8,96.6 L555.3,96.9 L559.8,97.3 L564.4,97.9 L568.9,98.6 L573.5,99.4 L578.0,100.2 L582.5,101.1 L587.1,102.1 L591.6,103.0 L596.2,104.0 L600.7,104.8 L605.2,105.7 L609.8,106.4 L614.3,106.9 L618.8,107.3 L623.4,107.5 L627.9,107.4 L632.5,107.0 L637.0,106.2 L641.5,105.0 L646.1,103.3 L650.6,101.1 L655.2,98.2 L659.7,94.7 L664.2,90.5 L668.8,85.5 L673.3,79.6 L677.8,72.7 L682.4,64.8 L686.9,55.7 L691.5,45.4 L696.0,33.8"/>
+<path class="c-line" d="M65.1,198.0 L69.7,197.2 L74.2,196.3 L78.8,195.5 L83.3,194.6 L87.8,193.8 L92.4,192.9 L96.9,192.1 L101.5,191.2 L106.0,190.4 L110.5,189.5 L115.1,188.7 L119.6,187.8 L124.1,187.0 L128.7,186.1 L133.2,185.3 L137.8,184.5 L142.3,183.6 L146.8,182.8 L151.4,181.9 L155.9,181.1 L160.5,180.2 L165.0,179.4 L169.5,178.5 L174.1,177.7 L178.6,176.8 L183.1,176.0 L187.7,175.1 L192.2,174.3 L196.8,173.4 L201.3,172.6 L205.8,171.7 L210.4,170.9 L214.9,170.0 L219.5,169.2 L224.0,168.3 L228.5,167.5 L233.1,166.7 L237.6,165.8 L242.1,165.0 L246.7,164.1 L251.2,163.3 L255.8,162.4 L260.3,161.6 L264.8,160.7 L269.4,159.9 L273.9,159.0 L278.5,158.2 L283.0,157.3 L287.5,156.5 L292.1,155.6 L296.6,154.8 L301.1,153.9 L305.7,153.1 L310.2,152.2 L314.8,151.4 L319.3,150.5 L323.8,149.7 L328.4,148.9 L332.9,148.0 L337.5,147.2 L342.0,146.3 L346.5,145.5 L351.1,144.6 L355.6,143.8 L360.1,142.9 L364.7,142.1 L369.2,141.2 L373.8,140.4 L378.3,139.5 L382.8,138.7 L387.4,137.8 L391.9,137.0 L396.5,136.1 L401.0,135.3 L405.5,134.4 L410.1,133.6 L414.6,132.7 L419.1,131.9 L423.7,131.1 L428.2,130.2 L432.8,129.4 L437.3,128.5 L441.8,127.7 L446.4,126.8 L450.9,126.0 L455.5,125.1 L460.0,124.3 L464.5,123.4 L469.1,122.6 L473.6,121.7 L478.2,120.9 L482.7,120.0 L487.2,119.2 L491.8,118.3 L496.3,117.5 L500.8,116.6 L505.4,115.8 L509.9,114.9 L514.5,114.1 L519.0,113.2 L523.5,112.4 L528.1,111.6 L532.6,110.7 L537.2,109.9 L541.7,109.0 L546.2,108.2 L550.8,107.3 L555.3,106.5 L559.8,105.6 L564.4,104.8 L568.9,103.9 L573.5,103.1 L578.0,102.2 L582.5,101.4 L587.1,100.5 L591.6,99.7 L596.2,98.8 L600.7,98.0 L605.2,97.1 L609.8,96.3 L614.3,95.4 L618.8,94.6 L623.4,93.8 L627.9,92.9 L632.5,92.1 L637.0,91.2 L641.5,90.4 L646.1,89.5 L650.6,88.7 L655.2,87.8 L659.7,87.0 L664.2,86.1 L668.8,85.3 L673.3,84.4 L677.8,83.6 L682.4,82.7 L686.9,81.9 L691.5,81.0 L696.0,80.2"/>
+</g>
+<text class="c-dlabel" x="595.4" y="64.9" text-anchor="end">Model A: straight line</text>
+<text class="c-dlabel" x="162.1" y="353.0" text-anchor="start">Model B: degree-5 curve dives off the chart</text>
+</svg>
+</div>
+  <figcaption><strong>Figure 1.</strong> Each dot is one month: the slope that month (x) and the excess return realised over the following 12 months (y). Hover over a dot for its date. Training slopes never went below +0.06 pp. The test period includes the inverted curve of late 2022 to mid-2024, down to −0.61 pp in June 2023. Model B, free to bend, fitted training wiggles and then <em>extrapolated</em> wildly into territory it had never seen. Source: ECB Data Portal, dataset YC; own calculations.</figcaption>
+</figure>
+
+<h3>Why the flexible model lost: the bias–variance trade-off</h3>
+<p>A more flexible model has lower <strong>bias</strong> because it can follow any shape. It also has higher <strong>variance</strong>: fit it to a different 10 years of data and you get a very different curve, because it fits noise as well as signal. Adding flexibility always raises training R² (0.36 → 0.43 here). Test error first falls and then rises. That U-shape is the core idea of <a href="https://www.statlearning.com">ISLP §2.2.2</a>. With about 10 years of one predictor, the noise wins quickly.</p>
+
+<h2><span class="num">4</span>Before you celebrate Model A</h2>
+
+<p>An R²<sub>OOS</sub> of +0.42 looks impressive. Be as hard on it as a risk committee would.</p>
+
+<div class="callout warn">
+<span class="label">Honest caveats, with numbers</span>
+<ul>
+  <li><strong>The benchmark was weak.</strong> Excess returns averaged +5.2 % in training and −1.7 % in the test period. A forecast of a flat <em>0 %</em> scores R²<sub>OOS</sub> = <strong>+0.47</strong> against the same benchmark, better than Model A. With a benchmark that updates the mean as each year's return becomes known, Model A scores +0.31.</li>
+  <li><strong>Part of it is arithmetic, not prediction.</strong> If the curve stays where it is, you earn carry plus roll-down, <code>10·y10 − 9·y9 − y1</code>. That number is known on the trade date, it is 99 % correlated with our slope, and used directly as a forecast it scores +0.44.</li>
+  <li><strong>Few independent observations.</strong> 119 test months, but the 12-month returns overlap, so there are only about 10 non-overlapping years. Forecasts made in 2021–22, which ran into the 2022 sell-off, account for about 59 % of Model A's gain over the benchmark. (<a href="https://www.oreilly.com/library/view/advances-in-financial/9781119482086/c07.xhtml">López de Prado, ch. 7</a> covers overlapping labels.)</li>
+  <li><strong>One split is one draw.</strong> Moving the split to end-2012, 2018 or 2020 gives +0.33, +0.38 and +0.33. That is reassuring, but the windows overlap heavily.</li>
+  <li><strong>Don't peek.</strong> A degree-4 polynomial happens to score +0.48 on this test set. If you <em>now</em> choose degree 4 because it won, the test set has become training data, and +0.48 is no longer an honest estimate. Try enough variants and something will always win the backtest (<a href="https://escholarship.org/uc/item/4w1110bb">Bailey et al., 2017</a>).</li>
+</ul>
+</div>
+
+<p>This is not only a beginner's problem. Bianchi, Büchner &amp; Tamoni had to publish a <a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:34:y:2021:i:2:p:1090-1103.">corrigendum</a> because their forecasts had used data not yet available at forecast time. Their out-of-sample R² fell once it was fixed. That is look-ahead bias in a top journal, and the 12-month gap above is the guard against it.</p>
+
+<p><strong>What you can honestly say:</strong> on euro AAA data, a one-variable linear slope model passed a simple out-of-sample test, and a flexible model with a better in-sample fit failed it. The test cannot show that the slope adds skill beyond carry and a lower post-2015 return level. That needs a stricter benchmark, which is a later lesson.</p>
+
+<h2><span class="num">5</span>Check yourself</h2>
+<p>Answer from memory first. Retrieval is what makes this stick. Wrong picks give a hint, and you can keep trying.</p>
+
+<section class="quiz" data-quiz>
+
+  <div class="q" data-answer="3">
+    <p class="q-stem">Model B has in-sample R² of 0.43 and Model A has 0.36. Before any test, what does this tell you about which will forecast better?</p>
+    <ol class="q-options">
+      <li><button type="button" class="q-opt">B is clearly the better forecaster here</button></li>
+      <li><button type="button" class="q-opt">A is clearly the better forecaster here</button></li>
+      <li><button type="button" class="q-opt">Little; it only measures the training fit</button></li>
+      <li><button type="button" class="q-opt">B should win by about seven points</button></li>
+    </ol>
+    <div class="q-hint" data-for="1" hidden>More flexibility always raises training R², even when it only fits noise.</div>
+    <div class="q-hint" data-for="2" hidden>Nothing in the training numbers favours A, so you have no evidence yet either way.</div>
+    <div class="q-hint" data-for="4" hidden>That is a true fact about training fit, but it is not a forecast comparison.</div>
+    <div class="q-explain" hidden>In-sample R² measures how well a model describes data it has already seen. Adding flexibility can only raise it. Forecasting ability needs data the model has not seen.</div>
+  </div>
+
+  <div class="q" data-answer="1">
+    <p class="q-stem">A colleague shuffles all 255 months at random into training and test sets. What is the main problem?</p>
+    <ol class="q-options">
+      <li><button type="button" class="q-opt">Future months leak into the training set</button></li>
+      <li><button type="button" class="q-opt">Random splits always give much smaller samples</button></li>
+      <li><button type="button" class="q-opt">The test set becomes far too large</button></li>
+      <li><button type="button" class="q-opt">Regression cannot run on shuffled monthly data</button></li>
+    </ol>
+    <div class="q-hint" data-for="2" hidden>The sample sizes can be exactly the same. Think about <em>which</em> months end up where.</div>
+    <div class="q-hint" data-for="3" hidden>You choose the size either way. The issue is the order of time.</div>
+    <div class="q-hint" data-for="4" hidden>The regression runs fine, and that is exactly the danger: it gives no error message.</div>
+    <div class="q-explain" hidden>The model would learn from, say, 2022 and then be scored on 2019. That is a forecast you could never have made. Time series must be split by time.</div>
+  </div>
+
+  <div class="q" data-answer="4">
+    <p class="q-stem">Why do the training forecasts stop in December 2014 when the test period starts in January 2016?</p>
+    <ol class="q-options">
+      <li><button type="button" class="q-opt">Twelve months is the ECB's publication delay</button></li>
+      <li><button type="button" class="q-opt">It keeps the training average less volatile</button></li>
+      <li><button type="button" class="q-opt">Each regression needs a year of warm-up</button></li>
+      <li><button type="button" class="q-opt">Their targets would then use test-period yields</button></li>
+    </ol>
+    <div class="q-hint" data-for="1" hidden>The ECB publishes these curves daily.</div>
+    <div class="q-hint" data-for="2" hidden>Dropping 12 months barely changes the mean. Look at what each row's target is made of.</div>
+    <div class="q-hint" data-for="3" hidden>Linear regression has no warm-up. Look at the formula for rx.</div>
+    <div class="q-explain" hidden>rx(t) needs y9 twelve months <em>after</em> t. A training row from 2015 would contain 2016 yields, information from inside the test period. The gap stops that look-ahead.</div>
+  </div>
+
+  <div class="q" data-answer="2">
+    <p class="q-stem">Model B's out-of-sample R² is −3.61. In plain terms, this means:</p>
+    <ol class="q-options">
+      <li><button type="button" class="q-opt">It fit training data worse than the line</button></li>
+      <li><button type="button" class="q-opt">Its errors were far bigger than the benchmark's</button></li>
+      <li><button type="button" class="q-opt">It was wrong 361 percent of the time</button></li>
+      <li><button type="button" class="q-opt">Its errors were slightly smaller than the benchmark's</button></li>
+    </ol>
+    <div class="q-hint" data-for="1" hidden>In-sample it fit <em>better</em> (0.43 vs 0.36). R²<sub>OOS</sub> is about the test set.</div>
+    <div class="q-hint" data-for="3" hidden>R²<sub>OOS</sub> compares squared errors. It is not a hit rate.</div>
+    <div class="q-hint" data-for="4" hidden>Below zero means the model did <em>worse</em> than the benchmark.</div>
+    <div class="q-explain" hidden>1 − SSE<sub>model</sub>/SSE<sub>benchmark</sub> = −3.61, so SSE<sub>model</sub> was 4.61 times SSE<sub>benchmark</sub>. Just forecasting the historical mean would have been far better.</div>
+  </div>
+
+  <div class="q" data-answer="3">
+    <p class="q-stem">Forecasting a flat 0 % excess return scores R²<sub>OOS</sub> = +0.47 against the training-mean benchmark, which beats Model A's +0.42. What should you conclude?</p>
+    <ol class="q-options">
+      <li><button type="button" class="q-opt">Zero is a great model; use it for trading</button></li>
+      <li><button type="button" class="q-opt">The slope model is useless and should be dropped</button></li>
+      <li><button type="button" class="q-opt">The benchmark was weak; the slope's edge is unproven</button></li>
+      <li><button type="button" class="q-opt">Out-of-sample R² is broken; so trust in-sample R² instead</button></li>
+    </ol>
+    <div class="q-hint" data-for="1" hidden>A constant forecast has no information about the future. It just happened to sit closer to the post-2015 return level.</div>
+    <div class="q-hint" data-for="2" hidden>That goes too far. The test cannot separate the slope's skill from the shift in return levels, so it is unproven, not disproven.</div>
+    <div class="q-hint" data-for="4" hidden>In-sample R² ranked Model B first, which was the wrong call. The method is fine; the benchmark was the weak point.</div>
+    <div class="q-explain" hidden>R²<sub>OOS</sub> is only as tough as its benchmark. Returns averaged +5.2 % before 2015 and −1.7 % after, so almost any lower forecast beats the old mean. Next step: stricter benchmarks.</div>
+  </div>
+
+</section>
+
+<h2><span class="num">6</span>Your turn in Python <span style="font-size:0.8em">(≈ 10 min)</span></h2>
+<p>Open a terminal in the workspace's <code>exercises/</code> folder and run:</p>
+<pre><code>pip install pandas scikit-learn     # first time only
+python 0001_oos_r2_curve_slope.py</code></pre>
+<p>The script, <code>exercises/0001_oos_r2_curve_slope.py</code>, is commented line by line. It loads the CSV, builds slope and rx, makes the time split with the 12-month gap, fits both models and prints the numbers above. You should see:</p>
+<pre><code>Model A: straight line, rx = a + b * slope
+  fitted: rx = -1.29 + 4.72 * slope
+  in-sample R^2      = 0.36
+  out-of-sample R^2  = 0.42
+
+Model B: degree-5 polynomial in slope
+  in-sample R^2      = 0.43
+  out-of-sample R^2  = -3.61</code></pre>
+<p>Then try the two experiments at the bottom of the file: move the split date, and change the degree. Notice the temptation to keep the setting that scores best.</p>
+
+<h2><span class="num">7</span>Read next</h2>
+<p><strong>Primary source:</strong> <a href="https://www.statlearning.com"><em>An Introduction to Statistical Learning, with Applications in Python</em></a> (James, Witten, Hastie, Tibshirani &amp; Taylor), free PDF. Read <strong>§2.2 “Assessing Model Accuracy”</strong>, including the bias–variance trade-off, and <strong>§5.1.1 “The Validation Set Approach”</strong>. Skim the maths and look at the figures. Their training-vs-test error curves are today's table in picture form.</p>
+<p>Optional: the <a href="https://econpapers.repec.org/RePEc:oup:rfinst:v:34:y:2021:i:2:p:1090-1103.">Bianchi et al. corrigendum</a>. A few pages from a top journal on how look-ahead bias crept in.</p>
+
+<div class="callout">
+<span class="label">Ask your teacher</span>
+Anything unclear? Ask Claude in this workspace. For example: “Why does the polynomial explode below zero?”, “How would I say this in an interview?”, or “What would a stricter benchmark be?” Also tell me which you prefer to start with in future: <em>code first</em> or <em>browser quiz first</em>.
+</div>
+
+<p class="next">
+Reference: <a href="../reference/glossary.html">Glossary</a> · <a href="../reference/oos-testing.html">Out-of-sample testing cheat sheet</a><br>
+Data: <code>data/ea_aaa_spot_monthly.csv</code> (ECB Data Portal, dataset YC; downloaded 6 Dec 2026). Numbers computed with scikit-learn 1.9.
+</p>
+
+</main>
+</body>
+</html>
