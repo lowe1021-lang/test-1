@@ -5,6 +5,7 @@ Every claim is dated, and claims about code name the commit they were true at. O
 
 ## Environment
 - [Node.js 26 setup](environment-node.md): how Node 26 and npm 11 were installed and added to the Default cloud environment's setup script.
+- 2026-12-06: project environment `test-1` created with data hosts; see [Teach skill](teach-skill.md).
 - [GitHub access](github-access.md): pushes to `test-1` were refused, then worked later the same day.
 
 ## Skills
